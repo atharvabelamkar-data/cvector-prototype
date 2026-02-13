@@ -1,0 +1,127 @@
+version: '3.8'
+
+services:
+  # --- MQTT Broker ---
+  mqtt:
+    image: eclipse-mosquitto:2
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./infrastructure/mqtt/mosquitto.conf:/mosquitto/config/mosquitto.conf
+    networks:
+      - cvector-network
+
+  # --- TimescaleDB (PostgreSQL with time-series extension) ---
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      POSTGRES_USER: cvector
+      POSTGRES_PASSWORD: cvector_dev
+      POSTGRES_DB: cvector
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./infrastructure/db/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - cvector-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cvector"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # --- Sensor Simulator ---
+  sensor-simulator:
+    build: ./services/sensor-simulator
+    depends_on:
+      mqtt:
+        condition: service_started
+    environment:
+      MQTT_BROKER: mqtt
+      MQTT_PORT: 1883
+      PUBLISH_INTERVAL_SECONDS: 5
+      FACILITY_ID: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+    networks:
+      - cvector-network
+    restart: unless-stopped
+
+  # --- Ingestion Service ---
+  ingestion:
+    build: ./services/ingestion
+    depends_on:
+      mqtt:
+        condition: service_started
+      timescaledb:
+        condition: service_healthy
+    environment:
+      MQTT_BROKER: mqtt
+      MQTT_PORT: 1883
+      DATABASE_URL: postgresql://cvector:cvector_dev@timescaledb:5432/cvector
+    networks:
+      - cvector-network
+    restart: unless-stopped
+
+  # --- Market Data Fetcher ---
+  market-data:
+    build: ./services/market-data
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://cvector:cvector_dev@timescaledb:5432/cvector
+      EIA_API_KEY: ${EIA_API_KEY:-demo}
+      FETCH_INTERVAL_SECONDS: 300
+    networks:
+      - cvector-network
+    restart: unless-stopped
+
+  # --- Modeling Engine ---
+  modeling:
+    build: ./services/modeling
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://cvector:cvector_dev@timescaledb:5432/cvector
+      MODEL_RUN_INTERVAL_SECONDS: 60
+      FACILITY_ID: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+    networks:
+      - cvector-network
+    restart: unless-stopped
+
+  # --- GraphQL API ---
+  api:
+    build: ./services/api
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    ports:
+      - "4000:4000"
+    environment:
+      DATABASE_URL: postgresql://cvector:cvector_dev@timescaledb:5432/cvector
+      PORT: 4000
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+    networks:
+      - cvector-network
+    restart: unless-stopped
+
+  # --- React Dashboard ---
+  dashboard:
+    build: ./services/dashboard
+    depends_on:
+      api:
+        condition: service_started
+    ports:
+      - "3000:3000"
+    networks:
+      - cvector-network
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+
+networks:
+  cvector-network:
+    driver: bridge

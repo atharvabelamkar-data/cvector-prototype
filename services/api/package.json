@@ -1,0 +1,25 @@
+{
+  "name": "cvector-api",
+  "version": "1.0.0",
+  "description": "CVector GraphQL API - Query layer for optimization results",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "ts-node src/index.ts"
+  },
+  "dependencies": {
+    "@apollo/server": "^4.9.0",
+    "graphql": "^16.8.0",
+    "pg": "^8.11.3",
+    "graphql-scalars": "^1.22.0",
+    "dotenv": "^16.3.1",
+    "openai": "^4.28.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.8.0",
+    "@types/pg": "^8.10.0",
+    "typescript": "^5.2.2",
+    "ts-node": "^10.9.1"
+  }
+}
